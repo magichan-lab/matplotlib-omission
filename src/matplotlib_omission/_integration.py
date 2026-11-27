@@ -25,6 +25,61 @@ _OPTIONS = {  # 省略区間の設定時に受け付ける追加オプション
 _enabled = False  # Matplotlib のメソッドを拡張済みかを示す。
 
 
+def _shared_members(ax, orientation):
+    """対象方向を共有する Axes を返す。"""
+    direction = "x" if orientation == "horizontal" else "y"
+    return ax._shared_axes[direction].get_siblings(ax)
+
+
+def _matching_chart(axes, orientation, *, strict=False):
+    """共有グループ内の省略設定を調べ、矛盾があれば共有前に拒否する。"""
+    charts = [
+        chart
+        for ax in axes
+        if (chart := getattr(ax, "_matplotlib_omission_chart", None)) is not None
+    ]
+    matching = [chart for chart in charts if chart.orientation == orientation]
+    if (matching or strict) and len(matching) != len(charts):
+        raise ValueError("an Axes in the shared group already has another omitted value axis")
+    if matching and any(
+        chart.ranges != matching[0].ranges or chart._share_settings != matching[0]._share_settings
+        for chart in matching[1:]
+    ):
+        raise ValueError("shared axes have different omission settings")
+    return matching[0] if matching else None
+
+
+def _copy_omission(chart, axes):
+    """共有先の各 Axes にクリップと切断記号を作る。"""
+    for ax in axes:
+        if getattr(ax, "_matplotlib_omission_chart", None) is None:
+            BrokenBarChart(
+                chart.ranges, orientation=chart.orientation, ax=ax, **chart._share_settings
+            )
+
+
+def _wrap_share(original, orientation):
+    @wraps(original)
+    def share(self, other):
+        if not isinstance(other, Axes):
+            return original(self, other)
+        axes = set(_shared_members(self, orientation)) | set(_shared_members(other, orientation))
+        chart = _matching_chart(axes, orientation)
+        if chart is not None:
+            axis = chart.ax.xaxis if orientation == "horizontal" else chart.ax.yaxis
+            locator = axis.get_major_locator()
+            formatter = axis.get_major_formatter()
+        result = original(self, other)
+        if chart is not None:
+            _copy_omission(chart, axes)
+            axis = chart.ax.xaxis if orientation == "horizontal" else chart.ax.yaxis
+            axis.set_major_locator(locator)
+            axis.set_major_formatter(formatter)
+        return result
+
+    return share
+
+
 def _omitted_ranges(omit, lower, upper):
     """省略区間を検証し、上下限の内側にある区間のタプルを返す。"""
     if (
@@ -132,10 +187,13 @@ def _wrap_limit(original, orientation):
             _step_ticks(lower, upper, step, omitted)
         if getattr(self, "_matplotlib_omission_chart", None) is not None:
             raise ValueError("this Axes already has an omitted value axis")
+        axes = _shared_members(self, orientation)
+        if _matching_chart(axes, orientation, strict=True) is not None:
+            raise ValueError("a shared Axes already has an omitted value axis")
         chart = BrokenBarChart(
             _visible_ranges(lower, upper, omitted), orientation=orientation, ax=self, **options
         )
-        self._matplotlib_omission_chart = chart
+        _copy_omission(chart, axes)
         if step is not None:
             _set_step(self, orientation, lower, upper, step, omitted)
         return self.get_xlim() if orientation == "horizontal" else self.get_ylim()
@@ -156,4 +214,6 @@ def enable():
         return
     Axes.set_xlim = _wrap_limit(Axes.set_xlim, "horizontal")
     Axes.set_ylim = _wrap_limit(Axes.set_ylim, "vertical")
+    Axes.sharex = _wrap_share(Axes.sharex, "horizontal")
+    Axes.sharey = _wrap_share(Axes.sharey, "vertical")
     _enabled = True

@@ -64,8 +64,8 @@ ax.set_xlim(0, 18, step=2, omit=(4, 14), break_style="slash", gap=0.08)
 
 - Twin axes created with `twinx()` or `twiny()` do not currently render breaks reliably. A break on the twin can cover the original plot; a break on the original axis does not clip artists on the twin, so they may cross the gap.
 - Setting breaks on both axes along their shared dimension can misalign the scale and break marks. The twin's right or top spine may also disappear when the break is set on that twin.
-- Calling `sharex()` or `sharey()` on an omitted dimension does not transfer its clipping or break marks to the other axes, so their data can cross the gap. If the omitted axes instead share from ordinary axes, their scale can be replaced while the break marks remain in place.
-- Changing the shared limits after setting a break can also misalign its marks and data. Set up shared axes before configuring breaks, and do not rely on a break in one axes to apply to the others.
+- `sharex()` and `sharey()` copy an omitted dimension's clipping and break marks to every axes in the shared group, including axes that were shared before the break was configured. Axes with conflicting breaks cannot be joined.
+- Changing the shared limits after setting a break can misalign its marks and data. Set the final limits when configuring the break.
 - On an omitted axis, call `set_xticks()` after `set_xlim(..., omit=...)`, or `set_yticks()` after `set_ylim(..., omit=...)`. Setting the break replaces earlier custom ticks and labels, including when `step` is used.
 - Keep custom ticks within the visible intervals and axis limits. Ticks inside an omitted interval are not filtered out; ticks outside the limits expand the axis and misalign the break marks.
 

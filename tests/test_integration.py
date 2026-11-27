@@ -11,7 +11,7 @@ import numpy as np
 import pytest
 
 import matplotlib_omission
-from matplotlib_omission._marks import BarSlashClip, OmissionPatch
+from matplotlib_omission._marks import BarSlashClip, BreakMarks, OmissionPatch
 
 
 @pytest.fixture(autouse=True)
@@ -130,3 +130,58 @@ def test_enabled_bar_slash_clips_bars_added_before_and_after_limits():
     fig.canvas.draw()
     for bar in (*first.patches, *second.patches):
         assert isinstance(bar.get_clip_path()._patch, BarSlashClip)
+
+
+@pytest.mark.parametrize("orientation", ["horizontal", "vertical"])
+@pytest.mark.parametrize("reverse", [False, True])
+def test_share_after_omission_copies_break_to_every_axes(orientation, reverse):
+    """共有の向きによらず各 Axes に切り抜きと省略記号を作る。"""
+    matplotlib_omission.enable()
+    fig, (broken, ordinary) = plt.subplots(2)
+    draw = "barh" if orientation == "horizontal" else "bar"
+    limit = "set_xlim" if orientation == "horizontal" else "set_ylim"
+    share = "sharex" if orientation == "horizontal" else "sharey"
+    bars = getattr(ordinary, draw)([0], [16])
+    getattr(broken, limit)(0, 18, step=2, omit=(4, 14), break_style="bar_slash")
+    if reverse:
+        getattr(broken, share)(ordinary)
+    else:
+        getattr(ordinary, share)(broken)
+    fig.canvas.draw()
+    assert isinstance(ordinary.patch, OmissionPatch)
+    assert ordinary.patch is not broken.patch
+    assert isinstance(bars.patches[0].get_clip_path()._patch, BarSlashClip)
+    assert ordinary.patch.bands == broken.patch.bands
+    assert any(isinstance(artist, BreakMarks) for artist in ordinary.artists)
+    np.testing.assert_allclose(
+        getattr(ordinary, "get_xticks" if orientation == "horizontal" else "get_yticks")(),
+        [0, 2, 4, 14, 16, 18],
+    )
+
+
+@pytest.mark.parametrize("orientation", ["horizontal", "vertical"])
+def test_omission_applies_to_already_shared_axes(orientation):
+    """先に共有した軸の既存の棒にも省略を適用する。"""
+    matplotlib_omission.enable()
+    fig, (first, second) = plt.subplots(
+        2, sharex=orientation == "horizontal", sharey=orientation == "vertical"
+    )
+    bars = (second.barh if orientation == "horizontal" else second.bar)([0], [16])
+    (first.set_xlim if orientation == "horizontal" else first.set_ylim)(
+        0, 18, omit=(4, 14), break_style="slash"
+    )
+    fig.canvas.draw()
+    assert isinstance(second.patch, OmissionPatch)
+    assert bars.patches[0].get_clip_path()._patch is second.patch
+
+
+def test_share_rejects_conflicting_breaks_before_joining_axes():
+    """異なる省略範囲を持つ軸の共有は変更を加えず拒否する。"""
+    matplotlib_omission.enable()
+    fig, (first, second) = plt.subplots(2)
+    first.set_ylim(0, 18, omit=(4, 14))
+    second.set_ylim(0, 18, omit=(6, 12))
+    with pytest.raises(ValueError, match="different omission settings"):
+        second.sharey(first)
+    assert not first.get_shared_y_axes().joined(first, second)
+    fig.canvas.draw()

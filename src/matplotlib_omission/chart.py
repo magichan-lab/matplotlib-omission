@@ -158,6 +158,16 @@ class BrokenBarChart:
             raise ValueError("range sizes differ too much; provide segment_ratios")
         self.orientation = orientation
         self.break_style = break_style
+        self._share_settings = {
+            "break_style": break_style,
+            "gap": gap,
+            "segment_ratios": tuple(ratios),
+            "amplitude": amplitude,
+            "wavelength": wavelength,
+            "break_color": to_rgba(break_color),
+            "break_linewidth": break_linewidth,
+            "show_break_tick_labels": show_break_tick_labels,
+        }
         self.containers = []
         vertical = orientation == "vertical"
         n = len(self.ranges)
@@ -231,6 +241,8 @@ class BrokenBarChart:
             self.ax.spines["left" if vertical else "bottom"].set_visible(False)
         self.ax.spines["top"].set_visible(False)
         self.ax.spines["right"].set_visible(False)
+        if n > 1:
+            self.ax._matplotlib_omission_chart = self
 
     def bar(self, x, height, width=0.8, bottom=None, **kwargs):
         """単一のAxesに縦棒の系列を描き、BarContainerのタプルを返す。
